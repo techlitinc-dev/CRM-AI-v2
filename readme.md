@@ -1,7 +1,7 @@
 # AI Voice Agent SaaS — Product Feature Specification
 **Inbound + Outbound Calling Platform · Receptionist & Telecaller Replacement**
 
-**Stack:** Vobiz (telephony/SIP) + Dograh (voice agent orchestration, self-hosted) + Sarvam.ai (STT/TTS) + OpenRouter (LLM routing)
+**Stack:** Vobiz (telephony/SIP) + Dograh (voice agent orchestration, self-hosted) + Sarvam.ai (STT/TTS) + OpenRouter (LLM routing)..
 
 ---
 
