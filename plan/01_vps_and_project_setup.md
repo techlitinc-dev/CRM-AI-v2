@@ -26,8 +26,11 @@
 
 By the end of this file you have: a hardened Ubuntu 24.04 VPS with Docker, Node 20, and
 Git; the `vaani-ai` repository created; a Next.js 14 + Tailwind + TypeScript skeleton
-that renders a placeholder page at `http://localhost:3000`; and dev infrastructure
-(PostgreSQL 16, Redis 7, MinIO) running in Docker.
+that renders a placeholder page at `http://localhost:3000`; dev infrastructure
+(PostgreSQL 16, Redis 7, MinIO) running in Docker; a complete `.env.example` covering
+every variable the full-scope build needs; and the directory skeleton (`tests/`,
+`e2e/`, `scripts/`, and the live/integrations/reseller/settings route folders) that
+later guides fill in.
 
 **Time estimate:** 1–2 hours.
 
@@ -230,6 +233,16 @@ npm install --save-exact -D \
   prisma@5.22.0 tsx@4.19.1 vitest@2.1.3 @types/bcryptjs@2.4.6 @types/papaparse@5.3.15
 ```
 
+**Do NOT install the feature-scoped dependencies here.** They are installed by their
+owning guides at the pinned versions declared in `00_MASTER_PLAN.md` §3:
+- `otplib@12.0.1` + `qrcode@1.5.4` + `@types/qrcode@1.5.5` — TOTP 2FA, installed in **guide 03**
+- `googleapis@144.0.0` — Google SSO + Google Calendar, installed in **guide 03**
+- `mime-types@2.1.35` + `@types/mime-types@2.1.4` — KB upload content-type detection, installed in **guide 05**
+- `nodemailer@6.9.16` + `@types/nodemailer@6.4.17` — email (message summaries, digests, alerts), installed in **guide 06**
+- `node-cron@3.0.3` + `@types/node-cron@3.0.11` — worker schedulers (campaign retries; retention/digest sweeps in guide 08), installed in **guide 07**
+- `stripe@17.3.1` — installed in **guide 09**
+- `@playwright/test@1.48.2` — Playwright E2E — **installed in guide 11** (not here)
+
 **Verify:**
 ```bash
 npm ls prisma bullmq jose zod razorpay minio 2>&1 | tail -n 8
@@ -316,41 +329,82 @@ kill unknown processes.
 
 ## Step 10: Environment files
 
-Create `.env.example` in the repo root with EXACTLY this content:
+Create `.env.example` in the repo root with EXACTLY this content. This documents every
+environment variable the skeleton needs plus the canonical names other guides consume.
+Later guides may add variables, but every NEW env var MUST: (a) be defined in its
+owning guide's env step, (b) be appended to BOTH `.env` and `.env.example` using
+grep-guarded appends (`grep -q '^KEY=' .env || echo 'KEY=value' >> .env`), and (c)
+never redefine a variable another guide owns.
 
 ```bash
+# ============================================================================
+# Vaani AI — environment template. Copy to .env and fill in real values.
+# .env is NEVER committed (it is listed in .gitignore).
+# ============================================================================
+
 # --- App ---
-NODE_ENV=development
-APP_URL=http://localhost:3000
-DOMAIN=localhost
+NODE_ENV=development                       # node environment: development | production
+APP_URL=http://localhost:3000              # server-side base URL of the app
+NEXT_PUBLIC_APP_URL=http://localhost:3000  # public URL embedded in emails/links; visible to the browser
+DOMAIN=localhost                           # bare domain; Caddy uses it for HTTPS in prod (guide 12)
 
 # --- Database / Queue / Storage ---
-DATABASE_URL=postgresql://vaani:vaani_dev_password@localhost:5432/vaani
-REDIS_URL=redis://localhost:6379
-S3_ENDPOINT=http://localhost:9000
-S3_ACCESS_KEY=vaani
-S3_SECRET_KEY=vaani_dev_minio_password
-S3_BUCKET_RECORDINGS=vaani-recordings
+DATABASE_URL=postgresql://vaani:vaani_dev_password@localhost:5432/vaani  # Prisma connection string
+REDIS_URL=redis://localhost:6379           # BullMQ broker + cache
+S3_ENDPOINT=http://localhost:9000          # MinIO S3 endpoint (call recordings)
+S3_ACCESS_KEY=vaani                        # MinIO access key (dev root user)
+S3_SECRET_KEY=vaani_dev_minio_password     # MinIO secret key (dev root password)
+S3_BUCKET_RECORDINGS=vaani-recordings      # bucket name for call recordings
 
-# --- Auth ---
+# --- Auth (guide 03) ---
 # 32+ byte random string. Generate with: openssl rand -hex 32
-SESSION_SECRET=CHANGE_ME_openssl_rand_hex_32
+SESSION_SECRET=CHANGE_ME_openssl_rand_hex_32   # signs session JWT cookies
+# Google SSO + Google Calendar sync (guides 03/05). Google Cloud Console → OAuth 2.0 client (web).
+GOOGLE_CLIENT_ID=CHANGE_ME                 # Google OAuth client id
+GOOGLE_CLIENT_SECRET=CHANGE_ME             # Google OAuth client secret
+# SAML SSO (OPTIONAL — enterprise workspaces only). Managed-provider bridge
+# (WorkOS / Auth0) — see guide 03's OPERATOR GATE. Leave blank if unused.
+SAML_PROVIDER=                             # managed SSO provider name (e.g. workos, auth0)
+SAML_CLIENT_ID=                            # provider client id
+SAML_CLIENT_SECRET=                        # provider client secret
 
-# --- Dograh (self-hosted voice orchestration) ---
-DOGRAH_BASE_URL=http://localhost:8000
-DOGRAH_API_KEY=CHANGE_ME
+# --- Dograh (self-hosted voice orchestration, guide 04) ---
+DOGRAH_BASE_URL=http://localhost:8000      # Dograh API base URL
+DOGRAH_API_KEY=CHANGE_ME                   # Dograh API key
+DOGRAH_WEBHOOK_SECRET=CHANGE_ME_openssl_rand_hex_32  # HMAC secret for verifying Dograh webhook signatures
 
 # --- Voice stack (also configured inside Dograh's own .env in guide 04) ---
-SARVAM_API_KEY=CHANGE_ME
-OPENROUTER_API_KEY=CHANGE_ME
+SARVAM_API_KEY=CHANGE_ME                   # Sarvam.ai STT/TTS subscription key
+OPENROUTER_API_KEY=CHANGE_ME               # OpenRouter LLM routing key
 
-# --- Billing ---
-RAZORPAY_KEY_ID=CHANGE_ME
-RAZORPAY_KEY_SECRET=CHANGE_ME
-RAZORPAY_WEBHOOK_SECRET=CHANGE_ME
+# --- Billing (guide 09) ---
+RAZORPAY_KEY_ID=CHANGE_ME                  # Razorpay key id (test mode first)
+RAZORPAY_KEY_SECRET=CHANGE_ME              # Razorpay key secret
+RAZORPAY_WEBHOOK_SECRET=CHANGE_ME          # verifies Razorpay webhook signatures
+STRIPE_SECRET_KEY=CHANGE_ME                # Stripe secret key (test mode first, sk_test_...)
+STRIPE_WEBHOOK_SECRET=CHANGE_ME            # verifies Stripe webhook signatures (whsec_...)
 
-# --- Webhook security ---
-DOGRAH_WEBHOOK_SECRET=CHANGE_ME_openssl_rand_hex_32
+# --- Email / SMTP (nodemailer — digests, alerts, summaries; guides 08/12) ---
+SMTP_HOST=localhost                        # SMTP server host (e.g. smtp.resend.com)
+SMTP_PORT=587                              # SMTP port (587 STARTTLS / 465 SSL)
+SMTP_USER=CHANGE_ME                        # SMTP username
+SMTP_PASS=CHANGE_ME                        # SMTP password or provider API key
+SMTP_FROM=Vaani AI <no-reply@example.com>  # From: header for outbound mail
+
+# --- Worker schedulers (read by guide 08's scheduler code; node-cron installed in guide 07) ---
+RETENTION_CRON=30 3 * * *                  # node-cron expression, nightly 03:30 — auto-delete recordings/transcripts per RetentionPolicy (guide 08 reads this)
+DIGEST_CRON=5 * * * *                      # node-cron expression, hourly at :05 — sends due scheduled email digests (guide 08 reads this)
+WEBHOOK_RETRY_INTERVAL_MS=15000            # milliseconds between failed outbound-webhook retry sweeps — a setInterval, NOT a cron (guide 08 reads this)
+
+# --- Public REST API (guide 08) ---
+PUBLIC_API_RATE_LIMIT=120                  # requests per minute allowed per API key
+
+# --- Alerting / observability (guide 12) ---
+ALERT_SLACK_WEBHOOK_URL=                   # Slack (or PagerDuty) incoming webhook for ops alerts; blank = disabled
+
+# --- CRM integrations (OPTIONAL, guides 05/08). Leave blank until a customer needs them. ---
+HUBSPOT_CLIENT_ID=                         # HubSpot OAuth app client id (blank = integration disabled)
+HUBSPOT_CLIENT_SECRET=                     # HubSpot OAuth app client secret
 ```
 
 Then create the real `.env` (NEVER committed):
@@ -375,15 +429,18 @@ plan/*.draft.md
 ```bash
 grep -c CHANGE_ME .env; grep "^.env$" .gitignore
 ```
-**Expected:** first command prints `4` (only the keys the human must fill remain as
-CHANGE_ME), second prints `.env`.
+**Expected:** first command prints `12` (the keys the human must fill later —
+Google ×2, Dograh API key, Sarvam, OpenRouter, Razorpay ×3, Stripe ×2, SMTP user/pass),
+second prints `.env`.
 **If it fails:** re-run the `sed` line; confirm `openssl` exists (`which openssl`).
+If the count is not `12`, diff `.env` against `.env.example` — only the two
+`CHANGE_ME_openssl_rand_hex_32` values may differ.
 
 ---
 
-## Step 11: Base app shell — Tailwind theme, fonts, root layout
+## Step 11: Base app shell — Tailwind theme, fonts, root layout, directory skeleton
 
-Later guides build on these exact files. Create them precisely.
+Later guides build on these exact files and directories. Create them precisely.
 
 **File `src/lib/utils.ts`:**
 ```ts
@@ -489,13 +546,29 @@ export default function Home() {
 }
 ```
 
+**Directory skeleton** — create the folders later guides fill in (matches
+`00_MASTER_PLAN.md` §4). The parentheses are literal — quote the paths:
+
+**Do:**
+```bash
+cd /root/vaani-ai
+mkdir -p "src/app/(app)/settings" "src/app/(app)/live" "src/app/(app)/integrations" "src/app/(app)/reseller" \
+  src/app/api/v1 src/lib/integrations src/server/actions src/worker \
+  tests e2e scripts
+touch tests/.gitkeep e2e/.gitkeep scripts/.gitkeep
+```
+
 **Verify:**
 ```bash
-cd /root/vaani-ai && npx tsc --noEmit
+cd /root/vaani-ai
+npx tsc --noEmit
+ls -d "src/app/(app)/settings" "src/app/(app)/live" "src/app/(app)/integrations" "src/app/(app)/reseller" src/app/api/v1 src/lib/integrations tests e2e scripts
 ```
-**Expected:** no output, exit code 0 (`echo $?` prints `0`).
+**Expected:** `tsc` prints nothing and exits 0 (`echo $?` prints `0`); then `ls` lists
+all 9 paths with no "No such file or directory" errors.
 **If it fails:** the type error message names the file — re-create that file exactly as
-shown above and re-verify.
+shown above and re-verify. For a missing directory, re-run the `mkdir -p` line exactly
+(with the quotes around parenthesized paths).
 
 ---
 
@@ -530,6 +603,7 @@ file unchanged):
   "lint": "next lint",
   "typecheck": "tsc --noEmit",
   "test": "vitest run",
+  "test:e2e": "playwright test",
   "prisma:generate": "prisma generate",
   "prisma:migrate": "prisma migrate dev",
   "prisma:seed": "tsx prisma/seed.ts",
@@ -537,11 +611,15 @@ file unchanged):
 }
 ```
 
+(The `test:e2e` script is wired up in guide 11 when Playwright is installed; until then
+running it will fail with "playwright: command not found" — that is expected, do not
+install Playwright now.)
+
 **Verify:**
 ```bash
 npm run typecheck && node -e "console.log(Object.keys(require('./package.json').scripts).length)"
 ```
-**Expected:** typecheck passes silently, then prints `9`.
+**Expected:** typecheck passes silently, then prints `10`.
 **If it fails:** JSON syntax error in package.json — run `node -e "require('./package.json')"`
 to see the parse error line, fix the JSON.
 
@@ -560,7 +638,7 @@ and a route table containing `○ /` and `ƒ`/`○` entries. No red errors.
 Then checkpoint:
 ```bash
 git add -A
-git commit -m "phase 01: VPS + Next.js 14 skeleton, dev infra, base theme"
+git commit -m "phase 01: VPS + Next.js 14 skeleton, dev infra, base theme, full-scope env template"
 git log --oneline | head -n 1
 ```
 **Expected:** one commit line starting with `phase 01:`.
@@ -577,6 +655,15 @@ a file from Step 11 not created exactly — re-create and rebuild.
 - [ ] `node --version` → v20.x
 - [ ] `package.json` dependencies match pinned versions (no `^`)
 - [ ] `.env` exists, `.gitignore` contains `.env`, `git status` does NOT list `.env`
+- [ ] `.env.example` contains every section: App, Database/Queue/Storage, Auth
+      (SESSION_SECRET, GOOGLE_CLIENT_ID/SECRET, SAML_PROVIDER/CLIENT_ID/CLIENT_SECRET),
+      Dograh, Voice stack, Billing (RAZORPAY_* and STRIPE_*), SMTP_*, schedulers
+      (RETENTION_CRON, DIGEST_CRON, WEBHOOK_RETRY_INTERVAL_MS), PUBLIC_API_RATE_LIMIT,
+      ALERT_SLACK_WEBHOOK_URL, HUBSPOT_CLIENT_ID/SECRET — and `grep -c CHANGE_ME .env`
+      prints `12`
+- [ ] Directory skeleton exists: `src/app/(app)/settings`, `src/app/(app)/live`,
+      `src/app/(app)/integrations`, `src/app/(app)/reseller`, `src/app/api/v1`,
+      `src/lib/integrations`, `tests/`, `e2e/`, `scripts/`
 - [ ] `npm run typecheck` → exit 0
 - [ ] `npm run build` → success
 - [ ] `curl -s localhost:3000` (with dev server running) → contains `Vaani`
@@ -586,6 +673,6 @@ a file from Step 11 not created exactly — re-create and rebuild.
 
 ```
 STEP 1..14: PASS/FAIL — <one line of evidence each>
-ACCEPTANCE: n/9 checked
+ACCEPTANCE: n/11 checked
 NOTES: <any deviations, e.g. --legacy-peer-deps used>
 ```
